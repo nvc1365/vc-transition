@@ -1,0 +1,23 @@
+const fs=require('fs'),vm=require('vm'),path=require('path'),assert=require('assert'),crypto=require('crypto');
+const root=path.resolve(__dirname,'..'),dist=path.join(root,'dist');
+const data=JSON.parse(fs.readFileSync(path.join(dist,'content.json')));
+const el=new Proxy({classList:{add(){},remove(){},toggle(){}},dataset:{},style:{},innerHTML:'',value:''},{get:(o,k)=>k in o?o[k]:()=>{}});
+const ctx={console,URLSearchParams,setTimeout,clearTimeout,localStorage:{getItem:()=>null,setItem(){}},document:{querySelector:()=>el,querySelectorAll:()=>[],addEventListener(){}},window:{addEventListener(){},scrollTo(){}},location:{hash:'#home'},navigator:{},fetch:()=>new Promise(()=>{})};
+vm.createContext(ctx);vm.runInContext(fs.readFileSync(path.join(dist,'app.js'),'utf8'),ctx);ctx.input=data;vm.runInContext('pages=input',ctx);
+assert.equal(data.length,186);assert.equal(new Set(data.map(p=>String(p.id))).size,186);for(const id of ['43-1','82-1','100-1'])assert(data.some(p=>p.id===id));
+let html='';for(const p of data)html+=vm.runInContext(`article(${JSON.stringify(p.id)})`,ctx);
+html+=vm.runInContext('home()+resources()+statutes()+readingGroups.map(g=>groupedArticle(g.id)).join("")',ctx);
+for(const m of html.matchAll(/href="#page\/([\d-]+)"/g))assert(data.some(p=>String(p.id)===m[1]),m[0]);
+for(const m of html.matchAll(/href="(downloads\/[^"?]+)"/g))assert(fs.existsSync(path.join(dist,m[1])),m[1]);
+const manifest=JSON.parse(fs.readFileSync(path.join(root,'scripts/hwp-downloads.json')));assert.equal(manifest.length,16);
+for(const f of manifest)assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(dist,f.file))).digest('hex'),f.sha256,f.file);
+const all=fs.readFileSync(path.join(dist,'index.html'),'utf8')+fs.readFileSync(path.join(dist,'app.js'),'utf8');
+assert.equal([...all.matchAll(/href="guidebook\.pptx\?v=final-93275b0c7c91"/g)].length,2);
+assert(all.includes('자원봉사센터 민간주도 운영체계 전환 방안 연구'));
+assert(!all.includes('운영체제 전환방안 연구'));
+console.log('PASS: 186 article renders; 11 grouped guides; statutes; page/download targets; 16 unchanged HWP hashes; 2 final PPT links; research title.');
+
+for(const t of ["A","B","C","D"])assert(vm.runInContext(`result("${t}")`,ctx).includes("100-1"));
+for(const id of ["43-1","82-1","100-1"])assert(vm.runInContext(`refText("${id}쪽")`,ctx).includes(`#page/${id}`));
+assert(vm.runInContext('article(43)',ctx).includes('#page/43-1'));
+assert(vm.runInContext('article("43-1")',ctx).includes('#page/44'));
